@@ -1,0 +1,128 @@
+# azure-pipelines.yml
+#
+# Triggers on push to any dev/* branch. Pulls the latest target branch,
+# merges dev.yml using merge_dev_yml.py (key-aware, not line-aware),
+# retries automatically if main moves during the merge window, pushes
+# the result back to the SAME feature branch (never main), and raises
+# a PR against main.
+#
+# Deliberately does NOT push to main directly and does NOT auto-complete
+# the PR. The PR is the one human checkpoint left in this flow —
+# everything up to "PR raised" is automated, everything after is
+# whatever your team's normal review process is.
+
+trigger:
+  branches:
+    include:
+      - dev/*
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  targetBranch: 'main'
+  # $(Build.SourceBranchName) is the dev/* branch that triggered this
+
+steps:
+  - checkout: self
+    persistCredentials: true   # needed so later git push can authenticate
+    fetchDepth: 0              # full history, not a shallow clone — we need
+                                # git show / diff against main to work properly
+
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: '3.11'
+
+  - script: pip install pyyaml
+    displayName: 'Install dependencies'
+
+  - script: |
+      set -e
+      git config user.email "pipeline-bot@yourorg.com"
+      git config user.name "Dev.yml Merge Bot"
+
+      # Preserve MY original changes exactly as they are on this branch,
+      # before any merge attempt touches dev.yml. Every retry re-merges
+      # from this pristine copy against a freshly fetched main — we never
+      # re-merge an already-merged file, which would risk double-applying
+      # a change or masking a real conflict behind a previous merge's output.
+      cp dev.yml mine_dev_original.yml
+
+      MAX_ATTEMPTS=3
+      SLEEP_SECONDS=5
+      attempt=1
+      success=false
+
+      while [ $attempt -le $MAX_ATTEMPTS ]; do
+        echo "=== Merge attempt $attempt of $MAX_ATTEMPTS ==="
+
+        # Fetch main fresh for THIS attempt. Do NOT trust whatever was
+        # checked out at trigger time — it may already be stale if
+        # someone merged another PR in the last few seconds.
+        git fetch origin $(targetBranch)
+        git show origin/$(targetBranch):dev.yml > latest_dev.yml
+
+        # Run the key-aware merge against the pristine "mine" copy.
+        if ! python merge_dev_yml.py \
+              --latest latest_dev.yml \
+              --mine mine_dev_original.yml \
+              --output dev.yml; then
+          # A script failure here is either bad YAML or a REAL conflict
+          # (same key, different value on both sides) — not a race.
+          # Retrying won't fix a real conflict, so fail immediately
+          # instead of burning attempts on something a retry can't solve.
+          echo "##vso[task.logissue type=error]Merge failed due to a real conflict or invalid YAML — not a race condition. See script output above. A human needs to resolve this."
+          exit 1
+        fi
+
+        # Race check: did main move between the fetch above and now?
+        # The window is small but non-zero, so re-fetch and compare.
+        git fetch origin $(targetBranch)
+        git show origin/$(targetBranch):dev.yml > latest_dev_recheck.yml
+
+        if diff -q latest_dev.yml latest_dev_recheck.yml > /dev/null; then
+          echo "No race detected on attempt $attempt. Proceeding to push."
+          success=true
+          break
+        else
+          echo "main moved during attempt $attempt. Retrying after ${SLEEP_SECONDS}s..."
+          sleep $SLEEP_SECONDS
+          attempt=$((attempt + 1))
+        fi
+      done
+
+      if [ "$success" != "true" ]; then
+        echo "##vso[task.logissue type=error]main kept moving across $MAX_ATTEMPTS attempts — contention is too high for auto-retry. Re-run the pipeline manually once things settle."
+        exit 1
+      fi
+
+      git add dev.yml
+      git commit -m "Auto-merge dev.yml against $(targetBranch) [skip ci]"
+      git push origin HEAD:$(Build.SourceBranchName)
+    displayName: 'Merge dev.yml with retry-on-race (up to 3 attempts)'
+    # [skip ci] in the commit message stops this push from re-triggering
+    # this same pipeline — without it you'd get an infinite trigger loop.
+
+  - script: |
+      az extension add --name azure-devops --only-show-errors
+      echo $(System.AccessToken) | az devops login --organization $(System.TeamFoundationCollectionUri)
+
+      az repos pr create \
+        --organization $(System.TeamFoundationCollectionUri) \
+        --project "$(System.TeamProject)" \
+        --repository "$(Build.Repository.Name)" \
+        --source-branch "$(Build.SourceBranchName)" \
+        --target-branch "$(targetBranch)" \
+        --title "Auto-merge: dev.yml updates from $(Build.SourceBranchName)" \
+        --description "Automated merge via pipeline. Review the dev.yml diff before approving." \
+        --auto-complete false
+    displayName: 'Raise PR against $(targetBranch)'
+    env:
+      AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
+
+# Prerequisites for this pipeline to work (set up once, outside this file):
+#   1. Project Settings -> Repos -> Security: grant the pipeline's build
+#      service identity "Contribute" and "Create branch" permissions.
+#   2. Pipeline settings: enable "Allow scripts to access the OAuth token".
+#   3. Branch policy on main should still require PR review/approval —
+#      this pipeline raises the PR, it never bypasses branch policy.
