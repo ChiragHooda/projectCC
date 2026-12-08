@@ -1,0 +1,61 @@
+You are generating a self-contained, single-file HTML presentation (PPT-style)
+to review our Playwright test-automation work with my team lead.
+
+FIRST, read this repository to ground the deck in reality:
+- Map the actual folder structure under the tests/ directory (features, step/glue
+  files, common/shared modules, reporting, conftest.py). Reproduce the REAL tree.
+- Pull 2-3 short, representative REAL code snippets (trimmed to ~10 lines each,
+  secrets/URLs/creds redacted): one Gherkin feature file (showing +/- tags), one
+  step-definition (glue) file, and one shared module (e.g. the reporting or
+  config-check helper or conftest fixtures showing the waits).
+
+OUTPUT: one index.html, no external dependencies, 16:9 slides, keyboard nav
+(left/right arrows and dots), a slide counter, and a toggleable speaker-notes
+panel (press N). Clean enterprise look - navy + a single blue accent,
+system fonts, no emojis.
+
+STRUCTURE - 3 slides, built around the reviewer's own questions, with our
+progress as the evidence underneath each:
+
+SLIDE 1 - "What it is & why it matters" (answers: what is Playwright / how does it help)
+- One-line definition: a framework that drives a real browser and calls APIs to run
+  tests automatically; here via Python + pytest-bdd with Gherkin-readable steps.
+- The problem: test cases today are uploaded but not truly executed ("mock"), so
+  defects reach PROD and are caught only when users report them.
+- Proof metric (make it the hero): ~1.5 days manual  ->  4 min automated
+  (worst case ~11 min with failures), on a LIVE production module, not a demo.
+- Leave a clearly-marked dashed placeholder box: "[Screenshot: test report / passing run]".
+
+SLIDE 2 - "How it works & how it scales" (answers: how is it generic/scalable/explainable)
+- Factory-line framing: the ENGINE (reporting, logging, config checks, folder
+  structure) carries over to any app; only the PARTS (selectors, navigation, test
+  steps) are written per app. So setup is fast; test-writing is the per-app effort.
+- Explainable: Gherkin reads like English, tagged positive/negative.
+- Expandable: new story = add a feature + steps; shared code untouched.
+- Show the REAL repo tree (from your scan) and the REAL code snippets.
+- Tech pills: Playwright, pytest-bdd, Gherkin, Python, HTML reporting.
+
+SLIDE 3 - "Where we are, limits & the ask"
+- Three columns: PROVEN / IN PROGRESS / TO VALIDATE.
+  Proven: runs on a live production module; 1.5d->4min; BDD + auto reports +
+    screenshot evidence; 2 of 6 critical stories fully automated.
+  In progress: remaining 4 critical + 9 non-critical stories; run as a pipeline
+    step; replace fixed 30s waits with Playwright condition-based waits.
+  To validate: minimal-input prompt (how generically it writes tests); service-
+    provisioning check via the backend API endpoint; traceability of results
+    to the work-tracking flow (Story -> Test Plan -> work item).
+- Boundary line (stated by us first): covers the UI + API layer, NOT backend
+  pipeline internals (batch/data-processing jobs, data-correctness checks). Tests
+  are only as good as the acceptance criteria. AI drafts tests; a human reviews
+  and commits them - the repo, not the prompt, is the source of truth.
+- The ask: endorse this for regular UI + API / regression testing, and greenlight
+  productionizing it (shared repo + pipeline step), with the lead tester shaping
+  the Story -> Test Plan -> work-item link.
+- Leave a dashed placeholder: "[Link: test report(s)]".
+
+SPEAKER NOTES (press N) - one short talk-track per slide:
+S1: open with the reviewer's own "mock testing" worry, then land the metric; stress "live module".
+S2: generic = fast setup not zero effort; stress explainable + expandable.
+S3: name the UI+API boundary yourself first; explain flakiness as async rendering amplified by the network, not a Playwright fault; say 2 of 6 up front.
+
+Keep every slide lean - short phrases, not paragraphs. Make it look deliberate and professional.
